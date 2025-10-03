@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import sys
+import tkinter as tk
 import argparse
+from collections.abc import Callable  # по pep 585 - жеско показываю знания
 from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
 from dataclasses import dataclass
 
 from openpyxl import Workbook, load_workbook
@@ -127,7 +130,9 @@ class ExcelProcessor:
             if fallback is None or non_empty > fallback[0]:
                 fallback = (non_empty, headers)
 
-        available = [value for value in (fallback[1] if fallback else []) if value]
+        available = [
+            value for value in (fallback[1] if fallback else []) if value
+        ]
         raise ExcelProcessingError(
             "Столбец для фильтрации не найден. Доступные столбцы: "
             + ", ".join(available)
@@ -145,9 +150,7 @@ class ExcelProcessor:
         header_mapping = self.build_header_mapping(headers)
         column_key = criteria.normalized_column()
         if column_key not in header_mapping:
-            raise ExcelProcessingError(
-                "Столбец для фильтрации не найден."
-            )
+            raise ExcelProcessingError("Столбец для фильтрации не найден.")
 
         target_columns = self.collect_target_columns(header_mapping)
         if not target_columns:
@@ -264,10 +267,136 @@ def run_cli(argv: list[str]) -> int:
         parser.error(str(exc))
 
 
+def run_gui() -> None:
+    """Графическое интерфейс."""
+
+    root = tk.Tk()
+    root.title("Фильтрация Excel")
+    root.resizable(False, False)
+
+    form_vars: dict[str, tk.StringVar] = {
+        "source": tk.StringVar(),
+        "destination": tk.StringVar(),
+        "column": tk.StringVar(),
+        "value": tk.StringVar(),
+    }
+    status_var = tk.StringVar()
+
+    def set_status(message: str = "") -> None:
+        status_var.set(message)
+        root.update_idletasks()
+
+    def show_error(message: str) -> None:
+        messagebox.showerror("Ошибка", message)
+
+    def suggest_destination(raw_path: str) -> None:
+        if not raw_path or form_vars["destination"].get():
+            return
+        source_path = Path(raw_path)
+        suffix = source_path.suffix or ".xlsx"
+        suggested = source_path.with_name(
+            f"{source_path.stem}_filtered{suffix}"
+        )
+        form_vars["destination"].set(str(suggested))
+
+    def select_source() -> None:
+        path = filedialog.askopenfilename(
+            title="Выберите источник",
+            filetypes=(("Excel файлы", "*.xlsx"), ("Все файлы", "*.*")),
+        )
+        if path:
+            form_vars["source"].set(path)
+            suggest_destination(path)
+
+    def select_destination() -> None:
+        path = filedialog.asksaveasfilename(
+            title="Куда сохранить результат",
+            defaultextension=".xlsx",
+            filetypes=(("Excel файлы", "*.xlsx"),),
+        )
+        if path:
+            form_vars["destination"].set(path)
+
+    def handle_processing() -> None:
+        set_status("Обработка...")
+        try:
+            values = {key: var.get() for key, var in form_vars.items()}
+            saved_ows = ExcelProcessor().process(
+                ProcessParams.from_strings(
+                    values["source"],
+                    values["destination"],
+                    values["column"],
+                    values["value"],
+                )
+            )
+        except ExcelProcessingError as exc:
+            show_error(str(exc))
+        except Exception as exc:
+            show_error(f"Не удалось выполнить обработку: {exc}")
+        else:
+            messagebox.showinfo("Готово", f"Сохранено {saved_ows} строк")
+            set_status("Готово")
+            return
+
+        set_status("")
+
+    frame = ttk.Frame(root)
+    frame.grid()
+    frame.grid_columnconfigure(1, weight=1)
+
+    def add_entry_row(
+        row_index: int,
+        label_text: str,
+        field_key: str,
+        *,
+        button_text: str | None = None,
+        command: Callable[[], None] | None = None,
+    ) -> ttk.Entry:
+        ttk.Label(frame, text=label_text).grid(
+            row=row_index, column=0, sticky="w", padx=(0, 8)
+        )
+        entry = ttk.Entry(frame, textvariable=form_vars[field_key], width=46)
+        entry.grid(row=row_index, column=1, sticky="ew")
+        if button_text and command:
+            ttk.Button(frame, text=button_text, command=command).grid(
+                row=row_index, column=2, padx=(8, 0)
+            )
+        return entry
+
+    source_entry = add_entry_row(
+        0,
+        "Источник (.xlsx)",
+        "source",
+        button_text="Обзор",
+        command=select_source,
+    )
+    add_entry_row(
+        1,
+        "Результат (.xlsx)",
+        "destination",
+        button_text="Выбрать",
+        command=select_destination,
+    )
+    add_entry_row(2, "Столбец", "column")
+    add_entry_row(3, "Значение", "value")
+
+    ttk.Button(frame, text="Выполнить", command=handle_processing).grid(
+        row=4
+    )
+    ttk.Label(frame, textvariable=status_var).grid(
+        row=5
+    )
+    source_entry.focus_set()
+    root.mainloop()
+
+
 def main(argv: list[str] | None = None) -> None:
     """Мейн функция - читает аргументы и выводит статус выполнения."""
 
     args = sys.argv[1:] if argv is None else list(argv)
+    if not args:
+        run_gui()
+        return
     print(f"Готово: сохранено {run_cli(args)} строк")
 
 

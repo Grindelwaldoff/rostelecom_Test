@@ -1,8 +1,3 @@
-from __future__ import annotations
-
-from typing import List
-
-
 ROMAN_SYMBOLS: tuple[tuple[int, str]] = (
     (1000, "M"),
     (900, "CM"),
@@ -37,7 +32,7 @@ def int_to_roman(value: int) -> str:
     return "".join(result)
 
 
-def three_sum(nums: List[int]) -> List[List[int]]:
+def three_sum(nums: list[int]) -> list[list[int]]:
     """Возвращает уникальные тройки чисел, сумма которых равна нулю."""
 
     ordered = sorted(nums)
